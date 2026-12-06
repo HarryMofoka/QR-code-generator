@@ -1,154 +1,150 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>QR Code Generator</title>
-    <link rel="stylesheet" href="styles.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Privacy-first, 100% offline QR Code Generator supporting URLs, plain text, and Wi-Fi credentials with PNG/SVG export and local history." />
+  <meta property="og:title" content="QR Studio — Offline Privacy-First QR Code Generator" />
+  <meta property="og:description" content="Generate scannable QR codes locally in your browser with zero third-party tracking." />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d4ed8'/%3E%3Crect x='14' y='14' width='14' height='14' fill='white'/%3E%3Crect x='36' y='14' width='14' height='14' fill='white'/%3E%3Crect x='14' y='36' width='14' height='14' fill='white'/%3E%3Crect x='36' y='36' width='14' height='14' fill='%2393c5fd'/%3E%3C/svg%3E" />
+  <title>QR Studio — Offline QR Code Generator</title>
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-    <nav class="navbar">
-        <div class="nav-container">
-            <div class="nav-brand">
-                <svg class="logo-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="3" y="3" width="7" height="7"></rect>
-                    <rect x="14" y="3" width="7" height="7"></rect>
-                    <rect x="3" y="14" width="7" height="7"></rect>
-                    <rect x="14" y="14" width="7" height="7"></rect>
-                </svg>
-                <span>QR Generator</span>
-            </div>
-            <button class="hamburger" id="hamburger">
-                <span></span>
-                <span></span>
-                <span></span>
-            </button>
-            <ul class="nav-menu" id="navMenu">
-                <li><a href="#generator">Generator</a></li>
-                <li><a href="#history">History</a></li>
-                <li><a href="#about">About</a></li>
-            </ul>
-        </div>
+  <header class="navbar">
+    <div class="nav-brand">
+      <h1>QR Studio</h1>
+      <span class="privacy-badge">100% Offline &amp; Local</span>
+    </div>
+
+    <button
+      type="button"
+      id="hamburger"
+      class="hamburger"
+      aria-label="Toggle navigation menu"
+      aria-expanded="false"
+      aria-controls="navMenu"
+    >
+      ☰
+    </button>
+
+    <nav id="navMenu" class="nav-menu" aria-label="Page sections">
+      <a href="#generator">Generator</a>
+      <a href="#history">History</a>
+      <a href="#features">Privacy</a>
     </nav>
+  </header>
 
-    <main class="container">
-        <!-- Hero Section -->
-        <section class="hero" id="generator">
-            <h1 class="hero-title">Create Your QR Code</h1>
-            <p class="hero-subtitle">Transform any link into a scannable QR code in seconds</p>
-        </section>
+  <main class="container">
+    <section id="generator" class="generator-section single-col" aria-label="QR Code Generator">
+      <div class="panel">
+        <h2>Generate QR Code</h2>
+        <form id="qrForm" class="qr-form" novalidate>
+          <div class="field">
+            <label for="payloadMode">Payload Type</label>
+            <select id="payloadMode">
+              <option value="url">Website URL (http/https)</option>
+              <option value="text">Plain Text</option>
+              <option value="wifi">Wi-Fi Network</option>
+            </select>
+          </div>
 
-        <!-- QR Generator Section -->
-        <section class="generator-section">
-            <div class="card">
-                <form id="qrForm" class="qr-form">
-                    <div class="form-group">
-                        <label for="urlInput">Enter your URL</label>
-                        <input 
-                            type="url" 
-                            id="urlInput" 
-                            placeholder="https://example.com" 
-                            required
-                            class="url-input"
-                        >
-                    </div>
-                    <div class="form-group">
-                        <label for="qrSize">QR Code Size</label>
-                        <select id="qrSize" class="size-select">
-                            <option value="200">Small (200x200)</option>
-                            <option value="300" selected>Medium (300x300)</option>
-                            <option value="400">Large (400x400)</option>
-                        </select>
-                    </div>
-                    <button type="submit" class="btn btn-primary">
-                        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                            <polyline points="7 10 12 15 17 10"></polyline>
-                            <line x1="12" y1="15" x2="12" y2="3"></line>
-                        </svg>
-                        Generate QR Code
-                    </button>
-                </form>
+          <div id="standardInputGroup" class="field">
+            <label for="payloadInput" id="payloadLabel">Website URL</label>
+            <input type="text" id="payloadInput" placeholder="https://example.com" maxlength="106" required />
+          </div>
+
+          <div id="wifiInputGroup" class="wifi-grid" hidden>
+            <div class="field">
+              <label for="wifiSsid">Network Name (SSID)</label>
+              <input type="text" id="wifiSsid" placeholder="MyHomeWiFi" maxlength="40" />
             </div>
-
-            <!-- QR Code Display -->
-            <div class="qr-result" id="qrResult" style="display: none;">
-                <div class="card">
-                    <h3>Your QR Code</h3>
-                    <div class="qr-display">
-                        <img id="qrImage" src="" alt="QR Code">
-                    </div>
-                    <div class="qr-info">
-                        <p class="qr-url" id="qrUrl"></p>
-                        <p class="qr-date" id="qrDate"></p>
-                    </div>
-                    <button class="btn btn-secondary" id="downloadBtn">
-                        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                            <polyline points="7 10 12 15 17 10"></polyline>
-                            <line x1="12" y1="15" x2="12" y2="3"></line>
-                        </svg>
-                        Download QR Code
-                    </button>
-                </div>
+            <div class="field">
+              <label for="wifiPassword">Password</label>
+              <input type="text" id="wifiPassword" placeholder="Optional password" maxlength="40" />
             </div>
-        </section>
-
-        <!-- History Section -->
-        <section class="history-section" id="history">
-            <div class="section-header">
-                <h2>Previous Sessions</h2>
-                <button class="btn btn-clear" id="clearHistoryBtn">
-                    <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <polyline points="3 6 5 6 21 6"></polyline>
-                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                    </svg>
-                    Clear History
-                </button>
+            <div class="field">
+              <label for="wifiAuth">Security</label>
+              <select id="wifiAuth">
+                <option value="WPA">WPA/WPA2</option>
+                <option value="WEP">WEP</option>
+                <option value="nopass">None (Open)</option>
+              </select>
             </div>
-            <div class="history-grid" id="historyGrid">
-                <p class="empty-state">No previous sessions yet. Generate your first QR code!</p>
+          </div>
+
+          <div class="options-row">
+            <div class="field">
+              <label for="sizeSelect">Size</label>
+              <select id="sizeSelect">
+                <option value="200">200 × 200 px</option>
+                <option value="300" selected>300 × 300 px</option>
+                <option value="400">400 × 400 px</option>
+              </select>
             </div>
-        </section>
-
-        <!-- About Section -->
-        <section class="about-section" id="about">
-            <div class="card">
-                <h2>About This Tool</h2>
-                <p>This QR code generator allows you to quickly convert any URL into a scannable QR code. All your sessions are saved locally in your browser, ensuring your privacy.</p>
-                <div class="features">
-                    <div class="feature">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                        </svg>
-                        <h4>Privacy First</h4>
-                        <p>All data stored locally</p>
-                    </div>
-                    <div class="feature">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
-                        </svg>
-                        <h4>Instant Generation</h4>
-                        <p>Create QR codes in seconds</p>
-                    </div>
-                    <div class="feature">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                            <polyline points="7 10 12 15 17 10"></polyline>
-                            <line x1="12" y1="15" x2="12" y2="3"></line>
-                        </svg>
-                        <h4>Easy Download</h4>
-                        <p>Download in PNG format</p>
-                    </div>
-                </div>
+            <div class="field">
+              <label for="fgColor">Foreground</label>
+              <input type="color" id="fgColor" value="#0f172a" />
             </div>
-        </section>
-    </main>
+            <div class="field">
+              <label for="bgColor">Background</label>
+              <input type="color" id="bgColor" value="#ffffff" />
+            </div>
+          </div>
 
-    <footer class="footer">
-        <p>&copy; 2025 QR Generator. Free & Open Source.</p>
-    </footer>
+          <p id="formError" class="error-banner" role="alert" hidden></p>
+          <button type="submit" id="generateBtn" class="btn btn-primary">Generate QR Code</button>
+        </form>
+      </div>
 
-    <script src="script.js"></script>
+      <div id="qrResult" class="panel result-panel" hidden>
+        <h2>Preview</h2>
+        <div id="loadingIndicator" class="loading" hidden>Generating...</div>
+        <div id="qrPreview" class="qr-preview" aria-label="Generated QR code"></div>
+        <p id="qrPayloadCaption" class="caption"></p>
+        <div class="result-actions">
+          <button type="button" id="downloadPngBtn" class="btn btn-primary">Download PNG</button>
+          <button type="button" id="downloadSvgBtn" class="btn btn-secondary">Download SVG</button>
+          <button type="button" id="copyPayloadBtn" class="btn btn-ghost">Copy Payload</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="history" class="panel history-section" aria-label="QR Code History">
+      <div class="history-header">
+        <h2>Recent History (max 20)</h2>
+        <div id="clearConfirmWrap" class="clear-wrap">
+          <button type="button" id="clearHistoryBtn" class="btn btn-danger">Clear History</button>
+          <button type="button" id="confirmClearBtn" class="btn btn-danger" hidden>Confirm Clear</button>
+          <button type="button" id="cancelClearBtn" class="btn btn-ghost" hidden>Cancel</button>
+        </div>
+      </div>
+      <div id="historyGrid" class="history-grid"></div>
+    </section>
+
+    <section id="features" class="features-grid" aria-label="Key features">
+      <article class="feature-card">
+        <h3>Privacy First</h3>
+        <p>Every QR code is encoded locally inside your browser — no URLs or Wi-Fi passwords are ever sent to external servers.</p>
+      </article>
+      <article class="feature-card">
+        <h3>PNG &amp; SVG Export</h3>
+        <p>Download crisp vector SVGs or high-resolution PNGs with custom foreground and background colors.</p>
+      </article>
+      <article class="feature-card">
+        <h3>Offline Ready</h3>
+        <p>Works completely offline with zero external API dependencies and safe local history management.</p>
+      </article>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>&copy; 2026 QR Studio · Built with pure client-side JavaScript.</p>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="script.js"></script>
 </body>
 </html>
