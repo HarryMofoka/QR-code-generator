@@ -1,0 +1,13 @@
+{
+  "name": "qr-code-generator",
+  "version": "2.0.0",
+  "description": "QR Studio — 100% offline, privacy-first client-side QR code generator supporting URLs, plain text, Wi-Fi, PNG/SVG export, and local history.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "lint": "node --check src/qrEngine.js && node --check src/qrHistory.js && node --check script.js && node --check tests/qr.test.mjs",
+    "test": "node --test tests/qr.test.mjs",
+    "serve": "npx --yes serve ."
+  },
+  "license": "MIT"
+}
