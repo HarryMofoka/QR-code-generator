@@ -1,339 +1,294 @@
-// QR Code Generator - Main Application
+import { buildQrPayload, renderQrSvg } from "./src/qrEngine.js";
+import { QrHistoryStore } from "./src/qrHistory.js";
 
-// State Management
-let currentQRData = null;
+/**
+ * QR Studio UI Controller:
+ * - 100% client-side SVG/Canvas QR generation (zero third-party API calls)
+ * - XSS-safe DOM construction (textContent + addEventListener, zero innerHTML/onclick)
+ * - Shared PNG/SVG download helper, inline validation, in-app clear confirmation, and history reload
+ */
 
-// DOM Elements
-const hamburger = document.getElementById('hamburger');
-const navMenu = document.getElementById('navMenu');
-const qrForm = document.getElementById('qrForm');
-const urlInput = document.getElementById('urlInput');
-const qrSize = document.getElementById('qrSize');
-const qrResult = document.getElementById('qrResult');
-const qrImage = document.getElementById('qrImage');
-const qrUrl = document.getElementById('qrUrl');
-const qrDate = document.getElementById('qrDate');
-const downloadBtn = document.getElementById('downloadBtn');
-const historyGrid = document.getElementById('historyGrid');
-const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+const historyStore = new QrHistoryStore();
 
-// Hamburger Menu Toggle
-hamburger.addEventListener('click', () => {
-    hamburger.classList.toggle('active');
-    navMenu.classList.toggle('active');
-});
+const generatorSection = document.getElementById("generator");
+const qrForm = document.getElementById("qrForm");
+const payloadMode = document.getElementById("payloadMode");
+const standardInputGroup = document.getElementById("standardInputGroup");
+const wifiInputGroup = document.getElementById("wifiInputGroup");
+const payloadLabel = document.getElementById("payloadLabel");
+const payloadInput = document.getElementById("payloadInput");
+const wifiSsid = document.getElementById("wifiSsid");
+const wifiPassword = document.getElementById("wifiPassword");
+const wifiAuth = document.getElementById("wifiAuth");
+const sizeSelect = document.getElementById("sizeSelect");
+const fgColorInput = document.getElementById("fgColor");
+const bgColorInput = document.getElementById("bgColor");
+const formError = document.getElementById("formError");
 
-// Close menu when clicking on a link
-navMenu.querySelectorAll('a').forEach(link => {
-    link.addEventListener('click', () => {
-        hamburger.classList.remove('active');
-        navMenu.classList.remove('active');
+const qrResult = document.getElementById("qrResult");
+const loadingIndicator = document.getElementById("loadingIndicator");
+const qrPreview = document.getElementById("qrPreview");
+const qrPayloadCaption = document.getElementById("qrPayloadCaption");
+const downloadPngBtn = document.getElementById("downloadPngBtn");
+const downloadSvgBtn = document.getElementById("downloadSvgBtn");
+const copyPayloadBtn = document.getElementById("copyPayloadBtn");
+
+const historyGrid = document.getElementById("historyGrid");
+const clearHistoryBtn = document.getElementById("clearHistoryBtn");
+const confirmClearBtn = document.getElementById("confirmClearBtn");
+const cancelClearBtn = document.getElementById("cancelClearBtn");
+const hamburger = document.getElementById("hamburger");
+const navMenu = document.getElementById("navMenu");
+const toastEl = document.getElementById("toast");
+
+let activeEntry = null;
+let activeSvg = "";
+let toastTimer = null;
+
+function showToast(message) {
+  toastEl.textContent = message;
+  toastEl.hidden = false;
+  if (toastTimer) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    toastEl.hidden = true;
+  }, 2600);
+}
+
+/**
+ * Safely parse an SVG string into a DOM node via DOMParser (no innerHTML).
+ */
+function parseSvgElement(svgMarkup) {
+  const doc = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
+  return doc.documentElement;
+}
+
+/**
+ * Shared download helper supporting both SVG and rasterized Canvas PNG exports.
+ */
+async function downloadQrCode(entry, format = "png") {
+  const svgMarkup = renderQrSvg(entry.payload, {
+    size: entry.size,
+    fgColor: entry.fgColor,
+    bgColor: entry.bgColor,
+  });
+  const stamp = Date.now();
+
+  if (format === "svg") {
+    const blob = new Blob([svgMarkup], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `qr-code-${stamp}.svg`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast("Downloaded SVG");
+    return;
+  }
+
+  const svgBlob = new Blob([svgMarkup], { type: "image/svg+xml;charset=utf-8" });
+  const svgUrl = URL.createObjectURL(svgBlob);
+  try {
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = svgUrl;
     });
-});
+    const canvas = document.createElement("canvas");
+    canvas.width = entry.size;
+    canvas.height = entry.size;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, entry.size, entry.size);
+    const pngUrl = canvas.toDataURL("image/png");
+    const a = document.createElement("a");
+    a.href = pngUrl;
+    a.download = `qr-code-${stamp}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast("Downloaded PNG");
+  } catch {
+    showToast("Failed to export PNG image");
+  } finally {
+    URL.revokeObjectURL(svgUrl);
+  }
+}
 
-// QR Code Generation
-qrForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    
-    const url = urlInput.value.trim();
-    const size = qrSize.value;
-    
-    if (!url) {
-        alert('Please enter a valid URL');
-        return;
-    }
-    
-    // Validate URL
+function displayPreview(entry) {
+  activeEntry = entry;
+  activeSvg = renderQrSvg(entry.payload, {
+    size: entry.size,
+    fgColor: entry.fgColor,
+    bgColor: entry.bgColor,
+  });
+  qrPreview.replaceChildren(parseSvgElement(activeSvg));
+  qrPayloadCaption.textContent = `${entry.payload} (${entry.size}×${entry.size}px)`;
+  qrResult.hidden = false;
+  generatorSection.classList.remove("single-col");
+}
+
+function renderHistory() {
+  const items = historyStore.load();
+  historyGrid.replaceChildren();
+
+  if (items.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "history-meta";
+    empty.textContent = "No QR codes generated yet.";
+    historyGrid.appendChild(empty);
+    return;
+  }
+
+  items.forEach((item) => {
+    const card = document.createElement("article");
+    card.className = "history-item";
+
+    const thumb = document.createElement("div");
+    thumb.className = "history-thumb";
     try {
-        new URL(url);
-    } catch (error) {
-        alert('Please enter a valid URL (including http:// or https://)');
-        return;
+      const thumbSvg = renderQrSvg(item.payload, {
+        size: 110,
+        fgColor: item.fgColor,
+        bgColor: item.bgColor,
+      });
+      thumb.appendChild(parseSvgElement(thumbSvg));
+    } catch {
+      thumb.textContent = "Preview unavailable";
     }
-    
-    // Generate QR Code using free API
-    generateQRCode(url, size);
+
+    const payloadEl = document.createElement("p");
+    payloadEl.className = "history-payload";
+    payloadEl.textContent = item.payload;
+
+    const metaEl = document.createElement("p");
+    metaEl.className = "history-meta";
+    metaEl.textContent = `${item.mode.toUpperCase()} · ${item.size}px · ${new Date(item.createdAt).toLocaleDateString()}`;
+
+    const actions = document.createElement("div");
+    actions.className = "history-actions";
+
+    const viewBtn = document.createElement("button");
+    viewBtn.type = "button";
+    viewBtn.className = "btn btn-ghost";
+    viewBtn.textContent = "View";
+    viewBtn.addEventListener("click", () => {
+      displayPreview(item);
+      showToast("Loaded QR code into preview");
+    });
+
+    const dlBtn = document.createElement("button");
+    dlBtn.type = "button";
+    dlBtn.className = "btn btn-primary";
+    dlBtn.textContent = "PNG";
+    dlBtn.addEventListener("click", () => downloadQrCode(item, "png"));
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "btn btn-danger";
+    delBtn.textContent = "Delete";
+    delBtn.addEventListener("click", () => {
+      historyStore.remove(item.id);
+      renderHistory();
+      showToast("Deleted history item");
+    });
+
+    actions.append(viewBtn, dlBtn, delBtn);
+    card.append(thumb, payloadEl, metaEl, actions);
+    historyGrid.appendChild(card);
+  });
+}
+
+payloadMode.addEventListener("change", () => {
+  const mode = payloadMode.value;
+  const isWifi = mode === "wifi";
+  standardInputGroup.hidden = isWifi;
+  wifiInputGroup.hidden = !isWifi;
+  payloadInput.required = !isWifi;
+  wifiSsid.required = isWifi;
+  if (mode === "url") {
+    payloadLabel.textContent = "Website URL";
+    payloadInput.placeholder = "https://example.com";
+  } else if (mode === "text") {
+    payloadLabel.textContent = "Plain Text";
+    payloadInput.placeholder = "Enter any short text message...";
+  }
 });
 
-function generateQRCode(url, size) {
-    // Using QR Server API - Free and no API key required
-    const qrApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encodeURIComponent(url)}`;
-    
-    // Update UI
-    qrImage.src = qrApiUrl;
-    qrUrl.textContent = url;
-    
-    const now = new Date();
-    qrDate.textContent = `Generated on ${now.toLocaleDateString()} at ${now.toLocaleTimeString()}`;
-    
-    // Show result
-    qrResult.style.display = 'block';
-    qrResult.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    
-    // Store current QR data
-    currentQRData = {
-        url: url,
-        qrUrl: qrApiUrl,
-        size: size,
-        timestamp: now.toISOString(),
-        dateString: `${now.toLocaleDateString()} ${now.toLocaleTimeString()}`
+qrForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  formError.hidden = true;
+  loadingIndicator.hidden = false;
+
+  try {
+    const mode = payloadMode.value;
+    const payload = buildQrPayload({
+      mode,
+      value: payloadInput.value,
+      wifiSsid: wifiSsid.value,
+      wifiPassword: wifiPassword.value,
+      wifiAuth: wifiAuth.value,
+    });
+
+    const entry = {
+      mode,
+      payload,
+      size: Number(sizeSelect.value) || 300,
+      fgColor: fgColorInput.value || "#0f172a",
+      bgColor: bgColorInput.value || "#ffffff",
     };
-    
-    // Save to localStorage
-    saveToHistory(currentQRData);
-    
-    // Refresh history display
-    loadHistory();
-}
 
-// Download QR Code
-downloadBtn.addEventListener('click', async () => {
-    if (!currentQRData) return;
-    
-    try {
-        // Fetch the image
-        const response = await fetch(currentQRData.qrUrl);
-        const blob = await response.blob();
-        
-        // Create download link
-        const downloadUrl = window.URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = downloadUrl;
-        
-        // Generate filename
-        const filename = `qr-code-${Date.now()}.png`;
-        link.download = filename;
-        
-        // Trigger download
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        
-        // Clean up
-        window.URL.revokeObjectURL(downloadUrl);
-        
-        // Show success message
-        showNotification('QR Code downloaded successfully!');
-    } catch (error) {
-        console.error('Download error:', error);
-        alert('Failed to download QR code. Please try again.');
-    }
+    // Validate encoding before saving to history
+    displayPreview(entry);
+    historyStore.add(entry);
+    renderHistory();
+    showToast("QR code generated offline");
+  } catch (err) {
+    formError.textContent = err.message;
+    formError.hidden = false;
+  } finally {
+    loadingIndicator.hidden = true;
+  }
 });
 
-// LocalStorage Functions
-function saveToHistory(qrData) {
-    let history = getHistory();
-    
-    // Add new entry at the beginning
-    history.unshift(qrData);
-    
-    // Limit history to 20 items
-    if (history.length > 20) {
-        history = history.slice(0, 20);
-    }
-    
-    // Save to localStorage
-    localStorage.setItem('qrHistory', JSON.stringify(history));
-}
-
-function getHistory() {
-    try {
-        const history = localStorage.getItem('qrHistory');
-        return history ? JSON.parse(history) : [];
-    } catch (error) {
-        console.error('Error reading history:', error);
-        return [];
-    }
-}
-
-function clearHistory() {
-    if (confirm('Are you sure you want to clear all history? This action cannot be undone.')) {
-        localStorage.removeItem('qrHistory');
-        loadHistory();
-        showNotification('History cleared successfully!');
-    }
-}
-
-function deleteHistoryItem(index) {
-    let history = getHistory();
-    history.splice(index, 1);
-    localStorage.setItem('qrHistory', JSON.stringify(history));
-    loadHistory();
-    showNotification('Item deleted successfully!');
-}
-
-// Display History
-function loadHistory() {
-    const history = getHistory();
-    
-    if (history.length === 0) {
-        historyGrid.innerHTML = '<p class="empty-state">No previous sessions yet. Generate your first QR code!</p>';
-        return;
-    }
-    
-    historyGrid.innerHTML = '';
-    
-    history.forEach((item, index) => {
-        const historyItem = createHistoryItem(item, index);
-        historyGrid.appendChild(historyItem);
-    });
-}
-
-function createHistoryItem(data, index) {
-    const div = document.createElement('div');
-    div.className = 'history-item';
-    
-    div.innerHTML = `
-        <img src="${data.qrUrl}" alt="QR Code for ${data.url}">
-        <p class="history-item-url">${truncateUrl(data.url, 40)}</p>
-        <p class="history-item-date">${data.dateString}</p>
-        <div class="history-item-actions">
-            <button class="btn btn-secondary" onclick="downloadHistoryItem(${index})">
-                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                    <polyline points="7 10 12 15 17 10"></polyline>
-                    <line x1="12" y1="15" x2="12" y2="3"></line>
-                </svg>
-                Download
-            </button>
-            <button class="btn btn-clear" onclick="deleteHistoryItem(${index})">
-                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <polyline points="3 6 5 6 21 6"></polyline>
-                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                </svg>
-                Delete
-            </button>
-        </div>
-    `;
-    
-    return div;
-}
-
-// Download from history
-async function downloadHistoryItem(index) {
-    const history = getHistory();
-    const item = history[index];
-    
-    if (!item) return;
-    
-    try {
-        const response = await fetch(item.qrUrl);
-        const blob = await response.blob();
-        
-        const downloadUrl = window.URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = downloadUrl;
-        link.download = `qr-code-${Date.now()}.png`;
-        
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        
-        window.URL.revokeObjectURL(downloadUrl);
-        
-        showNotification('QR Code downloaded successfully!');
-    } catch (error) {
-        console.error('Download error:', error);
-        alert('Failed to download QR code. Please try again.');
-    }
-}
-
-// Clear History Button
-clearHistoryBtn.addEventListener('click', clearHistory);
-
-// Utility Functions
-function truncateUrl(url, maxLength) {
-    if (url.length <= maxLength) return url;
-    return url.substring(0, maxLength - 3) + '...';
-}
-
-function showNotification(message) {
-    // Create notification element
-    const notification = document.createElement('div');
-    notification.textContent = message;
-    notification.style.cssText = `
-        position: fixed;
-        bottom: 30px;
-        right: 30px;
-        background: linear-gradient(135deg, #A8DAFF, #7AC5FF);
-        color: white;
-        padding: 1rem 1.5rem;
-        border-radius: 12px;
-        box-shadow: 0 5px 20px rgba(168, 218, 255, 0.4);
-        z-index: 10000;
-        animation: slideIn 0.3s ease-out;
-        font-weight: 600;
-    `;
-    
-    // Add animation
-    const style = document.createElement('style');
-    style.textContent = `
-        @keyframes slideIn {
-            from {
-                transform: translateX(400px);
-                opacity: 0;
-            }
-            to {
-                transform: translateX(0);
-                opacity: 1;
-            }
-        }
-        @keyframes slideOut {
-            from {
-                transform: translateX(0);
-                opacity: 1;
-            }
-            to {
-                transform: translateX(400px);
-                opacity: 0;
-            }
-        }
-    `;
-    
-    if (!document.querySelector('style[data-notification]')) {
-        style.setAttribute('data-notification', 'true');
-        document.head.appendChild(style);
-    }
-    
-    document.body.appendChild(notification);
-    
-    // Remove after 3 seconds
-    setTimeout(() => {
-        notification.style.animation = 'slideOut 0.3s ease-out';
-        setTimeout(() => {
-            document.body.removeChild(notification);
-        }, 300);
-    }, 3000);
-}
-
-// Initialize
-document.addEventListener('DOMContentLoaded', () => {
-    loadHistory();
-    
-    // Add smooth scrolling for anchor links
-    document.querySelectorAll('a[href^="#"]').forEach(anchor => {
-        anchor.addEventListener('click', function (e) {
-            e.preventDefault();
-            const target = document.querySelector(this.getAttribute('href'));
-            if (target) {
-                target.scrollIntoView({
-                    behavior: 'smooth',
-                    block: 'start'
-                });
-            }
-        });
-    });
+downloadPngBtn.addEventListener("click", () => activeEntry && downloadQrCode(activeEntry, "png"));
+downloadSvgBtn.addEventListener("click", () => activeEntry && downloadQrCode(activeEntry, "svg"));
+copyPayloadBtn.addEventListener("click", async () => {
+  if (!activeEntry) return;
+  try {
+    await navigator.clipboard.writeText(activeEntry.payload);
+    showToast("Copied payload to clipboard");
+  } catch {
+    showToast("Clipboard unavailable");
+  }
 });
 
-// Handle window resize
-let resizeTimer;
-window.addEventListener('resize', () => {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => {
-        // Close mobile menu on resize to desktop
-        if (window.innerWidth > 768) {
-            hamburger.classList.remove('active');
-            navMenu.classList.remove('active');
-        }
-    }, 250);
+clearHistoryBtn.addEventListener("click", () => {
+  clearHistoryBtn.hidden = true;
+  confirmClearBtn.hidden = false;
+  cancelClearBtn.hidden = false;
 });
+
+cancelClearBtn.addEventListener("click", () => {
+  clearHistoryBtn.hidden = false;
+  confirmClearBtn.hidden = true;
+  cancelClearBtn.hidden = true;
+});
+
+confirmClearBtn.addEventListener("click", () => {
+  historyStore.clear();
+  clearHistoryBtn.hidden = false;
+  confirmClearBtn.hidden = true;
+  cancelClearBtn.hidden = true;
+  renderHistory();
+  showToast("History cleared");
+});
+
+hamburger.addEventListener("click", () => {
+  const next = !navMenu.classList.contains("open");
+  navMenu.classList.toggle("open", next);
+  hamburger.setAttribute("aria-expanded", String(next));
+});
+
+renderHistory();
